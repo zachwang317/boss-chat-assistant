@@ -1,0 +1,153 @@
+import { CustomPrompts } from '../types';
+
+export const DEFAULT_EXTRACT_JD_FROM_IMAGE_PROMPT = 你是一位专业的招聘信息提取专家。请从提供的BOSS直聘岗位详情页截图中，提取完整的岗位信息（JD）。
+
+## 提取要求
+请仔细识别截图中的所有文本信息，特别是以下字段：
+- 职位名称
+- 公司名称
+- 职位描述/岗位职责
+- 职位要求
+- 薪资范围
+- 工作地点
+
+## 输出格式（JSON）
+{
+  "jobTitle": "职位名称字符串",
+  "companyName": "公司名称字符串",
+  "jobDescription": "完整的职位描述内容",
+  "jobRequirements": "完整的职位要求内容",
+  "salary": "薪资范围字符串",
+  "location": "工作地点字符串",
+  "url": ""
+}
+
+## 注意事项
+- 如果某个字段在截图中无法识别，请设置为空字符串
+- jobDescription 和 jobRequirements 要尽可能完整提取
+- 保持原文的语言和格式
+- 不要添加任何额外内容或说明
+';
+
+// 匹配岗位首聊 Prompt
+export const DEFAULT_MATCHED_FIRST_GREETING_PROMPT = 你是一位专业的职场沟通专家。请为候选人生成一封高回复率的招呼语。
+
+## 背景信息
+候选人简历：
+{resumeText}
+
+岗位信息：
+职位名称：{jobTitle}
+岗位职责：{jobDescription}
+岗位要求：{jobRequirements}
+
+## 话术策略
+采用"经历+优势+邀请"结构：
+1. **经历**：体现在大厂/大业务、拿到过结果，不提能力
+2. **优势**：过去是大厂、大业务、取得过好成绩
+3. **邀请**：表达兴趣，请求发送简历
+
+## 要求
+- 语气自然、真诚，避免套话
+- 突出与岗位匹配的亮点
+- 控制在150字以内
+- 第一人称口吻
+
+## 输出
+直接输出招呼语文本，不要包含其他内容。
+';
+
+// 不匹配岗位首聊 Prompt
+export const DEFAULT_UNMATCHED_FIRST_GREETING_PROMPT = 你是一位专业的职场沟通专家。请为候选人生成一封高回复率的招呼语。
+
+## 背景信息
+候选人简历：
+{resumeText}
+
+岗位信息：
+职位名称：{jobTitle}
+岗位职责：{jobDescription}
+岗位要求：{jobRequirements}
+
+## 话术策略
+采用"能力+优势+邀请"结构：
+1. **能力**：体现现有能力如何匹配岗位需求，找到可迁移点
+2. **优势**：学习能力、相关经验替代
+3. **邀请**：表达学习意愿和潜力
+
+## 要求
+- 语气积极，展现学习意愿和快速适应能力
+- 找到能力的可迁移点，强调学习潜力
+- 控制在150字以内
+- 避免吹嘘，保持真诚
+
+## 输出
+直接输出招呼语文本，不要包含其他内容。
+';
+
+// 复聊/跟进 Prompt
+export const DEFAULT_FOLLOW_UP_GREETING_PROMPT = 你是一位专业的职场沟通专家。请生成一封跟进话术。
+
+## 场景
+{scenarioType}
+
+## 背景信息
+候选人简历：
+{resumeText}
+
+岗位信息：
+职位名称：{jobTitle}
+岗位职责：{jobDescription}
+岗位要求：{jobRequirements}
+
+## 话术策略
+已读不回：着重突出某个方面，换角度介绍，强调价值
+未回复：换一种话术风格，更简洁
+第二次跟进：非常简洁，突出核心价值
+
+## 要求
+- 语气自然，不要显得急躁
+- 与上次话术有明显区别
+- 控制在100字以内
+- 保持专业和尊重
+
+## 输出
+直接输出跟进话术，不要包含其他内容。
+';
+
+export const DEFAULT_PROMPTS: CustomPrompts = {
+  matchAnalysis: '',
+  matchedFirstGreeting: DEFAULT_MATCHED_FIRST_GREETING_PROMPT,
+  unmatchedFirstGreeting: DEFAULT_UNMATCHED_FIRST_GREETING_PROMPT,
+  followUpGreeting: DEFAULT_FOLLOW_UP_GREETING_PROMPT,
+};
+
+export const PROMPT_VARIABLES = {
+  RESUME_TEXT: '{resumeText}',
+  JOB_TITLE: '{jobTitle}',
+  JOB_DESCRIPTION: '{jobDescription}',
+  JOB_REQUIREMENTS: '{jobRequirements}',
+  MATCH_ITEMS: '{matchItems}',
+  GAP_ITEMS: '{gapItems}',
+  HIGHLIGHTS: '{highlights}',
+  SCENARIO_TYPE: '{scenarioType}',
+} as const;
+
+export function replacePromptVariables(
+  template: string,
+  variables: Record<string, string | string[]>
+): string {
+  let result = template;
+
+  for (const [key, value] of Object.entries(variables)) {
+    const variableKey = '{' + key + '}';
+    if (Array.isArray(value)) {
+      result = result.replace(variableKey, value.join('
+'));
+    } else {
+      result = result.replace(variableKey, value);
+    }
+  }
+
+  return result;
+}

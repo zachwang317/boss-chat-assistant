@@ -1,0 +1,12 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <!-- BOSS直聘绿色背景 -->
+  <rect width="128" height="128" rx="24" fill="#13C969" />
+
+  <!-- 微笑弧度的白色箭头 - 加粗版 -->
+  <g transform="translate(64, 64)">
+    <!-- 弧形线条 - 像微笑的嘴巴 -->
+    <path d="M -28 8 Q 0 28 28 -8" fill="none" stroke="white" stroke-width="12" stroke-linecap="round" />
+    <!-- 箭头头部 - 指向右上 -->
+    <path d="M 18 -20 L 28 -8 L 18 4" fill="none" stroke="white" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>
