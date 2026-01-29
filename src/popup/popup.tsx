@@ -92,15 +92,13 @@ function App() {
         console.log('State updated');
       } catch (error) {
         console.error('Failed to load data:', error);
-        alert('加载数据失败，请重试');
+        alert('Failed to load data, please try again');
       }
     };
 
     loadData();
 
-    // Subscribe to store changes to trigger re-render
     const unsubscribe = store.subscribe(() => {
-      // Force new object reference to trigger React re-render
       const state = store.getState();
       setState({ ...state });
     });
@@ -130,7 +128,36 @@ function App() {
     handleGenerateGreeting: null as (() => Promise<void>) | null,
     handleCopyGreeting: null as (() => Promise<void>) | null,
     handleTemplateChange: null as ((template: GreetingTemplate) => void) | null,
-    handleGreetingTextChange: null as ((text: string) => void) | null,
+    // Input text change - only updates local greetingText state, no immediate save
+    handleGreetingTextChange: (text: string) => {
+      const currentState = store.getState();
+      if (currentState.greetingText !== text) {
+        store.setState((prev) => ({ ...prev, greetingText: text }));
+      }
+    },
+    // Blur - saves to storage WITHOUT updating greetingResult (to avoid cursor jump)
+    handleGreetingTextBlur: async (text: string) => {
+      const currentState = store.getState();
+
+      if (currentState.greetingText !== text) {
+        store.setState((prev) => ({ ...prev, greetingText: text }));
+      }
+
+      if (currentState.greetingResult) {
+        await StorageManager.updateTemporaryData({ greeting: { ...currentState.greetingResult, text }});
+      }
+    },
+    // Generate - saves to storage after generation
+    handleGenerateGreetingComplete: async (greeting: GreetingResult) => {
+      store.setState((prev) => ({
+        ...prev,
+        greetingResult: greeting,
+        greetingText: greeting.text,
+        isGreetingLoading: false,
+        generationError: null,
+      }));
+      await StorageManager.updateTemporaryData({ greeting });
+    },
   });
 
   React.useEffect(() => {
@@ -138,7 +165,6 @@ function App() {
       try {
         console.log('handlePasteImage called');
 
-        // 先清除旧的岗位数据
         await StorageManager.clearJDData();
 
         store.setState((prev) => ({
@@ -150,33 +176,28 @@ function App() {
           generationError: null,
         }));
 
-        // 记录起始时间，用于识别新解析的结果
         const startTime = Date.now();
 
-        // 发送消息到后台脚本
         chrome.runtime.sendMessage({
           type: 'EXTRACT_JD_FROM_IMAGE',
           imageData: imageData,
         });
 
-        // 由于 AI 处理可能较长时间，使用轮询等待结果
         const pollForResult = async (maxAttempts = 60, interval = 1000): Promise<JDInfo | null> => {
-          // 第一次检查先跳过，因为刚设置了 null
           await new Promise(resolve => setTimeout(resolve, interval));
 
           for (let i = 1; i < maxAttempts; i++) {
             const temporaryData = await StorageManager.getTemporaryData();
-            // 检查是否有新数据（通过 createdAt 判断是否是在我们开始之后创建的）
+
             if (temporaryData?.jdInfo && temporaryData?.jdImage) {
               const jdImageCreatedAt = new Date(temporaryData.jdImage.createdAt).getTime();
-              // 只接受在 startTime 之后创建的数据
+
               if (jdImageCreatedAt >= startTime) {
                 console.log(`Found new JD info at attempt ${i}`);
                 return temporaryData.jdInfo;
               }
             }
             console.log(`Polling attempt ${i}, no new data yet`);
-            // 等待后再次检查
             await new Promise(resolve => setTimeout(resolve, interval));
           }
           return null;
@@ -203,7 +224,6 @@ function App() {
           generationError: null,
         }));
 
-        // 使用新的 setJDData 方法保存，确保旧数据被清除
         await StorageManager.setJDData(jdInfo, jdImage);
       } catch (error) {
         console.error('Failed to extract JD from image:', error);
@@ -227,15 +247,12 @@ function App() {
         error: null,
         generationError: null,
       }));
-
-      // 使用新的 clearJDData 方法清除存储
       StorageManager.clearJDData();
     };
 
     handlersRef.current.handleGenerateGreeting = async () => {
       const currentState = store.getState();
 
-      // Check prerequisites
       if (!currentState.resume) {
         store.setState((prev) => ({ ...prev, generationError: '请先上传简历' }));
         return;
@@ -252,10 +269,8 @@ function App() {
       try {
         store.setState((prev) => ({ ...prev, isGreetingLoading: true, generationError: null }));
 
-        // 记录起始时间
         const startTime = Date.now();
 
-        // 发送消息到后台脚本
         chrome.runtime.sendMessage({
           type: 'GENERATE_GREETING',
           resume: currentState.resume,
@@ -263,17 +278,15 @@ function App() {
           template: currentState.selectedTemplate,
         });
 
-        // 使用轮询等待结果
         const pollForResult = async (maxAttempts = 30, interval = 1000): Promise<GreetingResult | null> => {
-          // 第一次检查先跳过
           await new Promise(resolve => setTimeout(resolve, interval));
 
           for (let i = 1; i < maxAttempts; i++) {
             const temporaryData = await StorageManager.getTemporaryData();
-            // 检查是否有新数据（通过 generatedAt 判断是否是在我们开始之后创建的）
+
             if (temporaryData?.greeting) {
               const generatedAt = new Date(temporaryData.greeting.generatedAt).getTime();
-              // 只接受在 startTime 之后创建的数据，并且模板匹配
+
               if (generatedAt >= startTime && temporaryData.greeting.template === currentState.selectedTemplate) {
                 console.log(`Found new greeting at attempt ${i}`);
                 return temporaryData.greeting;
@@ -291,15 +304,7 @@ function App() {
         }
 
         console.log('Greeting generated:', greetingResult);
-        store.setState((prev) => ({
-          ...prev,
-          greetingResult,
-          greetingText: greetingResult.text,
-          isGreetingLoading: false,
-          generationError: null,
-        }));
-
-        await StorageManager.updateTemporaryData({ greeting: greetingResult });
+        await handlersRef.current.handleGenerateGreetingComplete?.(greetingResult);
       } catch (error) {
         console.error('Failed to generate greeting:', error);
         store.setState((prev) => ({
@@ -315,7 +320,11 @@ function App() {
       if (!greetingText) return;
       try {
         await navigator.clipboard.writeText(greetingText);
-        // Success indicator is handled in GreetingEditor component
+
+        const currentState = store.getState();
+        if (currentState.greetingResult && currentState.greetingResult.text !== greetingText) {
+          await StorageManager.updateTemporaryData({ greeting: { ...currentState.greetingResult, text: greetingText }});
+        }
       } catch (error) {
         console.error('Failed to copy:', error);
         alert('复制失败');
@@ -325,27 +334,8 @@ function App() {
     handlersRef.current.handleTemplateChange = (template: GreetingTemplate) => {
       console.log('handleTemplateChange called:', template);
       store.setState((prev) => ({ ...prev, selectedTemplate: template, generationError: null }));
-
-      // Save selected template to storage
       StorageManager.updateTemporaryData({ selectedTemplate: template });
     };
-
-    handlersRef.current.handleGreetingTextChange = async (text: string) => {
-      console.log('handleGreetingTextChange called, text length:', text.length);
-      store.setState((prev) => ({ ...prev, greetingText: text }));
-
-      // Save edited text to storage immediately
-      const currentState = store.getState();
-      if (currentState.greetingResult) {
-        const updatedGreeting: GreetingResult = {
-          ...currentState.greetingResult,
-          text,
-        };
-        await StorageManager.updateTemporaryData({ greeting: updatedGreeting });
-        store.setState((prev) => ({ ...prev, greetingResult: updatedGreeting }));
-      }
-    };
-
   }, []);
 
   const onPasteImage = React.useCallback((imageData: string) => {
@@ -372,55 +362,60 @@ function App() {
     handlersRef.current.handleGreetingTextChange?.(text);
   }, []);
 
+  const onGreetingTextBlur = React.useCallback((text: string) => {
+    handlersRef.current.handleGreetingTextBlur?.(text);
+  }, []);
+
   return React.createElement('div', { className: 'p-4 min-h-[600px]' },
-    React.createElement('div', { className: 'mb-6' },
-      React.createElement('h1', { className: 'text-xl font-bold mb-1', style: { color: 'var(--color-primary)' } }, 'BOSS直聘AI招呼助手'),
-      React.createElement('p', { className: 'text-sm text-gray-500' }, 'AI驱动，一键生成高回复率招呼语')
-    ),
-    state.error && React.createElement('div', { className: 'mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm' },
-      state.error,
-      React.createElement('button', {
-        onClick: () => store.setState((prev) => ({ ...prev, error: null })),
-        className: 'ml-2 text-red-800 hover:text-red-900'
-      }, String.fromCharCode(10005))
-    ),
-
-    React.createElement(JDImageComponent, {
-      jdInfo: state.jdInfo,
-      jdImage: state.jdImage,
-      onPasteImage,
-      onClearImage,
-      isLoading: state.isJDLoading,
-      error: state.error
-    }),
-
-    React.createElement(TemplateSelector, {
-      selectedTemplate: state.selectedTemplate,
-      onTemplateChange,
-      disabled: false
-    }),
-
-    React.createElement('div', { className: 'mb-6' },
-      React.createElement('h2', { className: 'text-lg font-bold mb-3 flex items-center gap-2', style: { color: 'var(--color-primary)' } },
-        React.createElement('span', null, '✨ 招呼语'),
-        state.generationError && React.createElement('span', { className: 'ml-2 text-xs bg-red-500 text-white px-2 py-1 rounded' }, state.generationError),
-      ),
-      React.createElement(GreetingEditor, {
-        greeting: state.greetingResult,
-        isGenerating: state.isGreetingLoading,
-        onGenerate: onGenerateGreeting,
-        onCopy: onCopyGreeting,
-        onTextChange: onGreetingTextChange,
-      })
+  React.createElement('div', { className: 'mb-6' },
+    React.createElement('h1', { className: 'text-xl font-bold mb-1', style: { color: 'var(--color-primary)' } }, 'BOSS直聘AI招呼助手'),
+    React.createElement('p', { className: 'text-sm text-gray-500' }, 'AI驱动，一键生成高回复率招呼语')
+  ),
+  state.error && React.createElement('div', { className: 'mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm' },
+    state.error,
+    React.createElement('button', {
+      onClick: () => store.setState((prev) => ({ ...prev, error: null })),
+      className: 'ml-2 text-red-800 hover:text-red-900'
+    }, String.fromCharCode(10005))
     ),
 
-    React.createElement(ResumeManager, {
+  React.createElement(JDImageComponent, {
+    jdInfo: state.jdInfo,
+    jdImage: state.jdImage,
+    onPasteImage,
+    onClearImage,
+    isLoading: state.isJDLoading,
+    error: state.error
+  }),
+
+  React.createElement(TemplateSelector, {
+    selectedTemplate: state.selectedTemplate,
+    onTemplateChange,
+    disabled: false
+  }),
+
+  React.createElement('div', { className: 'mb-6' },
+    React.createElement('h2', { className: 'text-lg font-bold mb-3 flex items-center gap-2', style: { color: 'var(--color-primary)' } },
+    React.createElement('span', null, '✨ 招呼语'),
+    state.generationError && React.createElement('span', { className: 'ml-2 text-xs bg-red-500 text-white px-2 py-1 rounded' }, state.generationError),
+    ),
+    React.createElement(GreetingEditor, {
+      greeting: state.greetingResult,
+      isGenerating: state.isGreetingLoading,
+      onGenerate: onGenerateGreeting,
+      onCopy: onCopyGreeting,
+      onTextChange: onGreetingTextChange,
+      onTextBlur: onGreetingTextBlur,
+    })
+    ),
+
+  React.createElement(ResumeManager, {
       resume: state.resume,
       aiConfig: state.aiConfig,
       onResumeChange: (resume) => store.setState((prev) => ({ ...prev, resume }))
     }),
 
-    React.createElement(AIConfigComponent, {
+  React.createElement(AIConfigComponent, {
       config: state.aiConfig,
       onConfigChange: (config) => store.setState((prev) => ({ ...prev, aiConfig: config }))
     })
